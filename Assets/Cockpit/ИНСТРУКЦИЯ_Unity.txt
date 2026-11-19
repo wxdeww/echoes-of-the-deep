@@ -1,0 +1,218 @@
+
+ДАША, СОЙДИСЬ УЖЕ С МИШЕЙ, ОН МЕНЯ ЗАЕБАЛ!!!
+
+# Кабина батискафа: импорт в Unity
+
+## 1. Что лежит в папке
+
+```
+Cockpit_Unity/
+├── Cockpit.fbx                    ← модель (вся кабина, иерархия по ТЗ)
+├── Textures/                      ← 25 текстур PBR (PNG)
+├── Editor/CockpitMaterialSetup.cs ← скрипт автонастройки материалов (URP / Built-in)
+├── Preview/                       ← рендеры для сверки (как должно выглядеть)
+├── Source/Cockpit.blend           ← исходник Blender (текстуры подключены относительными путями)
+└── ИНСТРУКЦИЯ_Unity.md            ← этот файл
+```
+
+**Параметры модели**
+- Масштаб реальный, 1 unit = 1 м. Пол кабины на высоте Y = 0.
+- Всего ≈ 33 700 треугольников, из них ≈ 5 900 приходится на стеклянный купол. Это 26 объектов и 16 материалов, для GTX 1660 и VR запас большой.
+- Геометрия проверена скриптом: нет висящих в воздухе деталей, отдельных вершин, вырожденных и вывернутых полигонов. Все детали либо стоят на полу, либо закреплены на другой детали.
+- Подвижные части программно прокручены по всему диапазону: рычаг ±35°, джойстик ±25° по двум осям, вентиль на 360°, ручка света и стрелка. Ни одна из них не задевает стол и соседние детали.
+
+---
+
+## 2. Импорт за 3 шага (рекомендуется)
+
+1. Скопируйте **всю папку `Cockpit_Unity`** в проект, например в `Assets/Cockpit/`.
+   Важно, чтобы `Cockpit.fbx`, папка `Textures` и папка `Editor` лежали рядом, как в архиве.
+2. Дождитесь окончания импорта. В меню Unity выберите **Tools → Cockpit → Setup Cockpit Import**.
+   Скрипт сделает следующее:
+   - сам определит пайплайн: **URP** (шейдер *Universal Render Pipeline/Lit*) или **Built-in** (*Standard*);
+   - выставит правильные типы текстур: `*_Normal` получат тип *Normal map*, у `*_MetallicSmoothness` отключится sRGB, у экранных текстур включится Clamp;
+   - создаст 16 материалов в `Assets/Cockpit/Materials/` со всеми картами, эмиссией и прозрачным стеклом;
+   - пропишет материалы в FBX (Remapped Materials) и включит в импорте FBX: *Bake Axis Conversion*, *Import Normals*, *Mikk-тангенты*, *Generate Lightmap UVs*.
+3. Перетащите `Cockpit.fbx` в сцену. У корня **Cockpit_Main** должны быть Position (0,0,0), Rotation (0,0,0) и Scale (1,1,1).
+
+Сверьтесь с картинками из папки `Preview/`. Если всё совпадает, импорт закончен.
+
+> Unity 6 / 2022 / 2021 / 2020 поддерживаются. Если у вас HDRP (для GTX 1660 + VR не советую), скрипт создаст *Standard*-материалы; переведите их через *Edit → Rendering → Materials → Convert…* или настройте вручную по таблице ниже.
+
+---
+
+## 3. Ручная настройка (если скрипт не используете)
+
+### 3.1. Настройки FBX (Inspector → Model)
+| Параметр | Значение |
+|---|---|
+| Scale Factor | 1 |
+| Convert Units | ✔ |
+| Bake Axis Conversion | ✔ (без него корень получит поворот −90° по X; это не ошибка, просто неудобно) |
+| Import BlendShapes / Cameras / Lights | ✘ |
+| Mesh Compression | Off |
+| Read/Write | ✘ (включайте только если нужен Mesh Collider на подвижной части в рантайме) |
+| Generate Lightmap UVs | ✔ (если будете запекать свет) |
+| Normals | **Import** (в модели сохранены взвешенные нормали; Calculate испортит фаски) |
+| Tangents | Calculate Mikktspace |
+
+Вкладка **Rig**: Animation Type = *None*. Вкладка **Animation**: Import Animation ✘.
+
+### 3.2. Текстуры (Inspector текстуры)
+| Файл | Texture Type | sRGB | Wrap |
+|---|---|---|---|
+| `T_*_BaseColor` | Default | ✔ | Repeat (у `T_Gauge_Face_BaseColor` Clamp) |
+| `T_*_Normal` | **Normal map** | – | Repeat |
+| `T_*_MetallicSmoothness` | Default | **✘** | Repeat, Alpha Source = *Input Texture Alpha* |
+| `T_Screen_*_Emission` | Default | ✔ | **Clamp** |
+
+Нормали сделаны в формате OpenGL (Y+), это стандарт Unity, инвертировать ничего не нужно.
+`MetallicSmoothness` уже упакована под Unity: в RGB металличность, в **Alpha** гладкость.
+
+### 3.3. Материалы (вкладка Materials у FBX → *Extract Materials…* или свои материалы)
+**Поверхности с набором PBR-текстур.** Шейдер URP *Lit* или Built-in *Standard*, Metallic Workflow.
+- Base Map: `T_<имя>_BaseColor`
+- Metallic Map: `T_<имя>_MetallicSmoothness`, Source = *Metallic Alpha*, Smoothness = 1
+- Normal Map: `T_<имя>_Normal`, сила 1
+
+| Материал в FBX | Набор текстур | Что это |
+|---|---|---|
+| M_Hull_Paint | Hull_Paint (2048) | основной корпус: тёмный сине-графитовый металл |
+| M_Hull_Dark | Hull_Dark | тёмно-графитовые вставки, рамки экранов, пол |
+| M_Aluminum | Aluminum | матовый шлифованный алюминий |
+| M_Steel | Steel | сталь: оси, болты, спицы |
+| M_Rubber | Rubber | чёрная нескользящая резина: рукоятки, обод вентиля |
+| M_Leather | Leather | обивка кресла |
+| M_Floor_Plate | Floor_Plate | рифлёный пол |
+
+**Материалы без набора текстур** (Base Color = очень тёмный, включить **Emission**):
+| Материал | Emission Color (HDR) | Прочее |
+|---|---|---|
+| M_Emit_Cyan | (0.10, 0.75, 1.00) × 4 | голубая/бирюзовая подсветка |
+| M_Emit_Amber | (1.00, 0.45, 0.05) × 3 | янтарные индикаторы |
+| M_Emit_Green | (0.15, 1.00, 0.35) × 2.5 | зелёные индикаторы |
+| M_Screen_Radar / _Status / _Locator | белый × 1.6, Emission Map = `T_Screen_*_Emission` | Smoothness 0.92 (глянцевое стекло экрана) |
+| M_Gauge_Face | белый × 0.15, Emission Map = `T_Gauge_Face_BaseColor` | Base Map = та же текстура, лёгкая подсветка циферблата |
+| M_Paint_Red | – | Base Color (0.65, 0.03, 0.02), стрелка глубиномера |
+| M_Glass | – | **Surface Type = Transparent**, Blend = Alpha, Base Color (0.75, 0.90, 0.95) с **Alpha 0.18**, Smoothness 0.97, Cast Shadows = Off |
+
+Чтобы подсветка «светилась», включите в URP **Post Processing** на камере и добавьте в Volume **Bloom** (Threshold ≈ 1, Intensity ≈ 0.4–0.6).
+
+---
+
+## 4. Иерархия и точки вращения (pivot)
+
+Иерархия собрана строго по ТЗ:
+```
+Cockpit_Main
+├── Cockpit_Frame          (платформа-пол, обод купола, рёбра, люк)
+├── Cockpit_Glass          (панорамный стеклянный купол)
+├── Seat
+├── Console_Center
+│   ├── Screen_Radar_Frame / Screen_Radar_Surface
+│   ├── Screen_Status_Frame / Screen_Status_Surface      (крайний левый)
+│   ├── Screen_Locator_Frame / Screen_Locator_Surface    (крайний правый)
+│   ├── Depth_Gauge → Depth_Gauge_Needle
+│   ├── Light_Control_Base → Light_Control_Knob
+│   ├── Repair_Valve_Base → Repair_Valve_Wheel
+│   ├── Scanner_Holder
+│   └── Scanner_Tool
+├── Console_Left  → Speed_Lever_Base → Speed_Lever_Handle
+└── Console_Right → Steering_Joystick_Base → Steering_Joystick_MovingPart → Steering_Joystick_Handle
+```
+
+Оси указаны для импорта с включённым **Bake Axis Conversion**. Чтобы их увидеть, переключите в сцене ручку гизмо на **Local** (клавиша X / кнопка *Pivot-Local*).
+
+| Объект | Где pivot | Как вращать |
+|---|---|---|
+| Speed_Lever_Handle | ось шарнира у основания рычага, в пазу | **local X** (вперёд/назад), рекомендовано ±30° (проверено до ±35°) |
+| Steering_Joystick_MovingPart | центр шаровой опоры у основания | **local X** (вперёд/назад) и **local Z** (влево/вправо), ±20…25°. Handle дочерний, двигается вместе с ним |
+| Repair_Valve_Wheel | центр оси колеса | **local Y** (ось перпендикулярна плоскости колеса), 360° без пересечений |
+| Light_Control_Knob | центр оси ручки | **local Y**, вращение или нажатие (сдвиг по −local Y на 3–5 мм) |
+| Depth_Gauge_Needle | центр оси стрелки | **local Y**. В покое стрелка стоит на **«0»**, шкала 0…10 занимает 270° (27° на деление) |
+| Scanner_Tool | центр рукоятки | свободный объект для XR Grab (см. ниже) |
+
+> Если на вашей версии Unity Bake Axis Conversion недоступен, корень получит поворот (−90, 0, 0), а ось вращения у вентиля, ручки и стрелки будет **local Z** вместо local Y. Ориентируйтесь по гизмо: нужна ось, перпендикулярная лицевой плоскости детали.
+
+### Знаки поворота
+Положительное направление вращения проверьте один раз в Play Mode: поверните объект в Inspector на +10° и посмотрите, куда он ушёл. Знак зависит от того, как вы задаёте вращение в скрипте (Quaternion, HingeJoint или XR-компонент).
+
+---
+
+## 5. Экраны под UI Canvas
+
+`Screen_*_Surface` — это идеально плоские квады с pivot по центру. Они повёрнуты лицом к пилоту, а их нормаль совпадает с **local −Z**, как у стандартного Unity Quad.
+
+| Экран | Размер поверхности | Canvas (World Space, scale 0.001) |
+|---|---|---|
+| Screen_Radar_Surface (центр) | 0.40 × 0.30 м | Width 400, Height 300 |
+| Screen_Status_Surface (лево) | 0.40 × 0.26 м | Width 400, Height 260 |
+| Screen_Locator_Surface (право) | 0.40 × 0.26 м | Width 400, Height 260 |
+
+Порядок:
+1. Создайте **Canvas** (Render Mode = *World Space*) **дочерним** к нужному `Screen_*_Surface`.
+2. В RectTransform задайте Pos X/Y = 0, **Pos Z = −0.001**, Rotation = (0,0,0), Scale = (0.001, 0.001, 0.001), Width/Height как в таблице.
+3. Для VR назначьте Canvas'у Event Camera или добавьте *Tracked Device Graphic Raycaster* (XR Interaction Toolkit).
+4. Текстура на квадах — это просто заглушка-превью. Можно оставить её фоном или выключить у квада MeshRenderer, если UI полностью свой.
+
+У радара перед экраном стоит **круглая рамка-маска** (по ТЗ: «круглая рамка внутри»). Углы квада закрыты, поэтому основной UI радара держите в круге диаметром ≈ 0.28 м (≈ 280 px). В углах маски стоят два индикатора.
+
+> Без Bake Axis Conversion повернуть Canvas нужно на (90, 0, 0).
+
+---
+
+## 6. Ручной сканер (XR Grab Interactable)
+
+`Scanner_Tool` — самостоятельный меш, который стоит остриём вниз в стакане `Scanner_Holder` и касается его дна. Объекты не пересекаются.
+1. На `Scanner_Tool` добавьте **Rigidbody** (Mass ≈ 0.5, Interpolate) и **Capsule Collider** (Direction = Y, Radius 0.03, Height 0.22, Center Y ≈ −0.01). Можно взять Mesh Collider с галкой Convex.
+2. Добавьте **XR Grab Interactable** (Movement Type: *Velocity Tracking* или *Instantaneous*).
+3. Чтобы сканер возвращался на место, поставьте на `Scanner_Holder` дочерний пустой объект с **XR Socket Interactor** в центре стакана, на высоте ≈ 0.12 м над его дном.
+4. На старте сцены лучше снять Scanner_Tool с родителя (`transform.SetParent(null, true)`) или держать его Rigidbody kinematic, пока он лежит в держателе.
+
+---
+
+## 7. Коллайдеры и остальные интерактивы
+
+- Неподвижным частям (`Cockpit_Frame`, `Console_*`, `Seat`, `*_Base`, `*_Frame`) поставьте **Mesh Collider** без Convex и отметьте их как **Static**: это нужно для батчинга и запекания.
+- `Cockpit_Glass` делать Static не обязательно. Коллайдер на купол ставьте только если руки не должны выходить за стекло.
+- Подвижным частям нужны простые коллайдеры: Box на рукоятку рычага, Sphere на набалдашник джойстика, Mesh Collider с Convex на вентиль. Для XR подойдут готовые компоненты *XRLever* / *XRJoystick* / *XRKnob* из шаблона Unity **VR Template** или из примеров XR Interaction Toolkit. Вешайте их на объекты с pivot из таблицы выше.
+
+---
+
+## 8. Размеры и посадка VR-игрока
+
+Координаты даны в Unity, Bake Axis Conversion включён. Пилот смотрит в **+Z**, консоль впереди.
+- Пол: Y = 0. Сиденье: Y = 0.47, его центр примерно в (0, 0, −0.10).
+- Боковые столешницы (уровень опущенных предплечий): Y = 0.66. Центральный стол: 0.72–0.80, наклонён к игроку на 14°.
+- Под центральным столом сделан открытый проём для ног: 0.80 м в ширину, 0.62 м в высоту.
+- Расстояние между боковыми консолями 0.80 м (по ТЗ расширено).
+- Рычаг скорости слева (X ≈ −0.60), джойстик справа (X ≈ +0.60), оба на Z ≈ +0.18 (на уровне передней кромки сиденья).
+- Точка глаз сидящего пилота ≈ (0, 1.18, −0.20). Расстояние от глаз до экранов 0.9–1.0 м.
+- XR Origin ставьте в (0, 0, −0.15) с Tracking Origin = *Floor*, либо задайте *Device* с Camera Y Offset ≈ 1.18.
+
+---
+
+## 9. Производительность (GTX 1660, VR)
+
+- 33.7k треугольников и 16 материалов. В URP с включённым SRP Batcher это несколько батчей.
+- Текстуры: корпус 2048², остальные 1024². Сжатие по умолчанию (DXT/BC) не трогайте.
+- Стекло — единственный прозрачный материал (замкнутая оболочка толщиной ≈ 5 мм: изнутри видна внутренняя поверхность, снаружи — внешняя). Если прозрачность где-то дорога, у `Cockpit_Glass` можно выключить MeshRenderer, а купол оставить как каркас.
+- Для красивых отражений на металле поставьте внутри кабины один **Reflection Probe** (Box ≈ 3.4 × 1.9 × 3.4 м, Baked).
+- Для запекания света (Lightmapping) нужен включённый *Generate Lightmap UVs*. Скрипт включает его сам.
+
+---
+
+## 10. Если что-то пошло не так
+
+| Проблема | Решение |
+|---|---|
+| Модель розовая | Нет нужного шейдера: запустите **Tools → Cockpit → Setup Cockpit Import** ещё раз после установки URP. |
+| Материалы серые, без текстур | Папка `Textures` лежит не рядом с FBX, либо не был запущен скрипт. |
+| Металл «пластиковый» или слишком тёмный | У `T_*_MetallicSmoothness` должен быть снят sRGB, Smoothness Source = *Metallic Alpha*. Добавьте Reflection Probe. |
+| Полосы и ступеньки на фасках | В FBX выставьте Normals = *Import* (не Calculate). |
+| Модель в 100 раз больше или меньше | Scale Factor = 1 и галка **Convert Units**. |
+| Модель «лежит на спине» | Включите Bake Axis Conversion или оставьте поворот корня (−90, 0, 0). |
+| Подсветка не светится | Включите Post Processing на камере и добавьте Bloom в Volume. Emission у материалов должен быть включён. |
+| Экран мерцает с UI | Сдвиньте Canvas на −0.001…−0.002 по local Z. |
+
+Исходник `Source/Cockpit.blend` можно открыть в Blender 4.2+/5.x. Из него можно перегенерировать FBX с теми же настройками: *Apply Scalings = FBX Units Scale*, *Forward = −Z*, *Up = Y*, **Apply Transform выключен** (экспериментальная опция Blender ломает вложенные pivot), *Apply Modifiers* включён.
